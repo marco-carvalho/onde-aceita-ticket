@@ -1,10 +1,10 @@
 import {
   hashKey,
-  QueryClient,
   QueryClientProvider,
   skipToken,
   useQuery,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query';
 import {
   useCallback,
@@ -16,469 +16,41 @@ import {
   type ReactElement,
 } from 'react';
 
-const MAX_RADIUS = 10_000;
-const DEFAULT_RADIUS = 500;
-const MAX_PAGE_SIZE = 1000;
-const MAX_PAGES = 10;
+import { formatCnpj, formatDistance, formatHitsForClipboard, telHref, walkUrl } from './format';
+import { reverseAddress, searchAddress, type GeocodeHit } from './geocode';
+import {
+  BENEFITS,
+  cleanTerms,
+  DEFAULT_RADIUS,
+  describeError,
+  looksLikeRegex,
+  MAX_PAGES,
+  MAX_RADIUS,
+  MAX_TARGETS,
+  MAX_TERM_LENGTH,
+  plannedRequests,
+  runSearch,
+  type Benefit,
+  type MatchRange,
+  type MerchantHit,
+  type SearchOutcome,
+  type SearchParams,
+  type SearchProgress,
+  type SweepMeta,
+  type TargetResult,
+} from './search';
 
-const BENEFITS = ['RESTAURANTE', 'ALIMENTACAO'] as const;
-
-const MAX_TARGETS = 25;
-const MAX_TERM_LENGTH = 120;
-const DEFAULT_SLEEP_MS = 300;
-const PAGE_SLEEP_MS = 900;
-
-const MAX_REGEX_LENGTH = 200;
-
-const REQUEST_TIMEOUT_MS = 25_000;
 const GEOCODE_DEBOUNCE_MS = 400;
 const GEOCODE_MIN_CHARS = 3;
-
-const API_URL = 'https://api.ticket.edenred.com/digital_accredited_network/v2/merchant-benefit';
-const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
-const NOMINATIM_REVERSE_URL = 'https://nominatim.openstreetmap.org/reverse';
-
-const HEADERS = {
-  accept: 'application/json, text/plain, */*',
-  authorization: 'Bearer',
-  'content-type': 'application/json',
-  'x-mobile-agent': 'WEB',
-};
-
-type Benefit = (typeof BENEFITS)[number];
 
 const BENEFIT_LABEL: Record<Benefit, string> = {
   RESTAURANTE: 'RESTAURANTE',
   ALIMENTACAO: 'ALIMENTAÇÃO',
 };
 
-interface Merchant {
-  cnpj: string;
-  fantasyName: string;
-  address: string;
-  contact: string;
-  latitude: number | null;
-  longitude: number | null;
-  distanciaMetros: number;
-  benefits: string[];
-}
-
-interface SearchParams {
-  latitude: number;
-  longitude: number;
-  radius: number;
-  benefits: Benefit[];
-}
-
-type MatchRange = readonly [start: number, end: number];
-
-interface MerchantHit {
-  merchant: Merchant;
-  match: MatchRange | null;
-}
-
-interface TargetResult {
-  term: string;
-  hits: MerchantHit[];
-}
-
-interface SweepMeta {
-  total: number;
-  reach: number;
-  truncated: boolean;
-}
-
-interface SearchOutcome {
-  results: TargetResult[];
-  sweep: SweepMeta | null;
-  listing: MerchantHit[] | null;
-}
-
-class ApiError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-class PatternError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'PatternError';
-  }
-}
-
-class InvalidParamsError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'InvalidParamsError';
-  }
-}
-
-function stripAccents(text: string): string {
-  return text.normalize('NFD').replace(/\p{Mn}/gu, '');
-}
-
-function norm(text: string): string {
-  return stripAccents(text).toUpperCase();
-}
-
-function keepsLength(original: string, normalized: string): boolean {
-  return original.length === normalized.length;
-}
-
-const METACHARACTERS = /[.*+?^${}()|[\]\\]/;
-
-function escapeLiteral(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function looksLikeRegex(term: string): boolean {
-  return METACHARACTERS.test(term);
-}
-
-function buildPattern(term: string): RegExp {
-  const trimmed = term.trim();
-  if (!trimmed) throw new PatternError('termo vazio');
-
-  if (!looksLikeRegex(trimmed)) {
-    if (trimmed.length > MAX_TERM_LENGTH) {
-      throw new PatternError(`termo maior que ${MAX_TERM_LENGTH} caracteres`);
-    }
-    return new RegExp(`\\b${escapeLiteral(norm(trimmed))}`);
-  }
-
-  if (trimmed.length > MAX_REGEX_LENGTH) {
-    throw new PatternError(`expressão maior que ${MAX_REGEX_LENGTH} caracteres`);
-  }
-  try {
-    return new RegExp(stripAccents(trimmed), 'i');
-  } catch {
-    throw new PatternError(`expressão regular inválida em "${term}"`);
-  }
-}
-
-function selectHits(merchants: readonly Merchant[], pattern: RegExp): MerchantHit[] {
-  const hits: MerchantHit[] = [];
-  for (const merchant of merchants) {
-    const normalized = norm(merchant.fantasyName);
-    const found = pattern.exec(normalized);
-    if (!found) continue;
-    const range =
-      keepsLength(merchant.fantasyName, normalized) && found[0].length > 0
-        ? ([found.index, found.index + found[0].length] as const)
-        : null;
-    hits.push({ merchant, match: range });
-  }
-  return hits.sort((a, b) => a.merchant.distanciaMetros - b.merchant.distanciaMetros);
-}
-
-const NAME_ALLOWED = /^[A-Z0-9 .,&'()/-]*$/;
-
-function clampInt(value: number, min: number, max: number, field: string): number {
-  if (!Number.isFinite(value)) throw new InvalidParamsError(`${field} deve ser um número`);
-  return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-function coordinate(value: number, limit: number, field: string): number {
-  if (!Number.isFinite(value) || value < -limit || value > limit) {
-    throw new InvalidParamsError(`${field} fora do intervalo válido`);
-  }
-  return value;
-}
-
-function pickBenefits(selected: readonly Benefit[]): Benefit[] {
-  const allowed = selected.filter((benefit) => BENEFITS.includes(benefit));
-  if (allowed.length === 0) throw new InvalidParamsError('escolha ao menos um benefício');
-  return [...new Set(allowed)];
-}
-
-function sanitizeName(term: string): string {
-  const name = norm(term).trim().slice(0, MAX_TERM_LENGTH);
-  if (!NAME_ALLOWED.test(name)) {
-    throw new InvalidParamsError('o termo tem caracteres que a API não aceita no filtro');
-  }
-  return name;
-}
-
-interface SearchPayload extends SearchParams {
-  name: string;
-  pageSize: number;
-  page: number;
-  recentlyRegisteredMerchant: false;
-}
-
-function buildPayload(params: SearchParams, name: string, page: number): SearchPayload {
-  return {
-    name,
-    radius: clampInt(params.radius, 100, MAX_RADIUS, 'raio'),
-    longitude: coordinate(params.longitude, 180, 'longitude'),
-    latitude: coordinate(params.latitude, 90, 'latitude'),
-    pageSize: MAX_PAGE_SIZE,
-    page: clampInt(page, 1, MAX_PAGES, 'página'),
-    benefits: pickBenefits(params.benefits),
-    recentlyRegisteredMerchant: false,
-  };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function parseMerchants(payload: unknown): Merchant[] {
-  if (!isRecord(payload) || payload.success !== true) {
-    throw new ApiError('A API da Ticket recusou a consulta.');
-  }
-  if (!Array.isArray(payload.value)) return [];
-
-  const merchants: Merchant[] = [];
-  for (const item of payload.value) {
-    if (!isRecord(item) || typeof item.fantasyName !== 'string') continue;
-    merchants.push({
-      cnpj: typeof item.cnpj === 'string' ? item.cnpj : '',
-      fantasyName: item.fantasyName,
-      address: typeof item.address === 'string' ? item.address : '',
-      contact: typeof item.contact === 'string' ? item.contact : '',
-      latitude: typeof item.latitude === 'number' ? item.latitude : null,
-      longitude: typeof item.longitude === 'number' ? item.longitude : null,
-      distanciaMetros: typeof item.distanciaMetros === 'number' ? item.distanciaMetros : 0,
-      benefits: Array.isArray(item.benefits)
-        ? item.benefits.filter((benefit): benefit is string => typeof benefit === 'string')
-        : [],
-    });
-  }
-  return merchants;
-}
-
-async function fetchMerchants(
-  params: SearchParams,
-  name: string,
-  page: number,
-  signal?: AbortSignal,
-): Promise<Merchant[]> {
-  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
-  let response: Response;
-  try {
-    response = await fetch(API_URL, {
-      method: 'POST',
-      headers: HEADERS,
-      body: JSON.stringify(buildPayload(params, name, page)),
-      referrerPolicy: 'no-referrer',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw new ApiError('A API da Ticket demorou demais para responder.');
-    }
-    throw new ApiError('Não foi possível falar com a API da Ticket. Verifique a conexão.');
-  }
-
-  if (!response.ok) {
-    throw new ApiError(`A API da Ticket respondeu com erro (HTTP ${response.status}).`);
-  }
-
-  try {
-    return parseMerchants(await response.json());
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw new ApiError('A resposta da API veio em formato inesperado.');
-  }
-}
-
-interface PagedMerchants {
-  merchants: Merchant[];
-  truncated: boolean;
-}
-
-function merchantKey(merchant: Merchant): string {
-  return `${merchant.cnpj}|${merchant.address}|${merchant.distanciaMetros}`;
-}
-
-async function fetchAllPages(
-  params: SearchParams,
-  name: string,
-  signal?: AbortSignal,
-  onPage?: (page: number) => void,
-): Promise<PagedMerchants> {
-  const merchants: Merchant[] = [];
-  const seen = new Set<string>();
-
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    onPage?.(page);
-    const batch = await fetchMerchants(params, name, page, signal);
-    if (batch.length === 0) return { merchants, truncated: false };
-
-    for (const merchant of batch) {
-      const key = merchantKey(merchant);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      merchants.push(merchant);
-    }
-    if (page < MAX_PAGES) await sleep(PAGE_SLEEP_MS, signal);
-  }
-  return { merchants, truncated: true };
-}
-
-interface SearchProgress {
-  done: number;
-  total: number;
-  page: number;
-}
-
-interface SearchRequest {
-  params: SearchParams;
-  terms: readonly string[];
-  signal?: AbortSignal;
-  onProgress?: (progress: SearchProgress) => void;
-}
-
-interface Compiled {
-  term: string;
-  pattern: RegExp;
-  isRegex: boolean;
-}
-
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const abort = (): void => {
-      reject(new DOMException('consulta cancelada', 'AbortError'));
-    };
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    function onAbort(): void {
-      clearTimeout(timer);
-      abort();
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
-function cleanTerms(terms: readonly string[]): string[] {
-  const unique = new Map<string, string>();
-  for (const term of terms) {
-    const trimmed = term.trim();
-    if (trimmed) unique.set(trimmed.toUpperCase(), trimmed);
-  }
-  return [...unique.values()].slice(0, MAX_TARGETS);
-}
-
-function needsSweep(terms: readonly string[], regexCount: number): boolean {
-  return terms.length === 0 || regexCount > 0;
-}
-
-function plannedRequests(terms: readonly string[]): number {
-  const clean = cleanTerms(terms);
-  const regexCount = clean.filter(looksLikeRegex).length;
-  return clean.length - regexCount + (needsSweep(clean, regexCount) ? 1 : 0);
-}
-
-function sweepMeta(page: PagedMerchants): SweepMeta {
-  return {
-    total: page.merchants.length,
-    reach: page.merchants.reduce((max, merchant) => Math.max(max, merchant.distanciaMetros), 0),
-    truncated: page.truncated,
-  };
-}
-
-async function runSearch(request: SearchRequest): Promise<SearchOutcome> {
-  const terms = cleanTerms(request.terms);
-  const compiled: Compiled[] = terms.map((term) => ({
-    term,
-    pattern: buildPattern(term),
-    isRegex: looksLikeRegex(term),
-  }));
-
-  const regexes = compiled.filter((item) => item.isRegex);
-  const literals = compiled.filter((item) => !item.isRegex);
-  const total = literals.length + (needsSweep(terms, regexes.length) ? 1 : 0);
-
-  const hitsByTerm = new Map<string, MerchantHit[]>();
-  let sweep: SweepMeta | null = null;
-  let listing: MerchantHit[] | null = null;
-  let done = 0;
-
-  const trackPage = (page: number): void => {
-    request.onProgress?.({ done, total, page });
-  };
-  const finishStep = (): void => {
-    request.onProgress?.({ done: ++done, total, page: 0 });
-  };
-
-  if (needsSweep(terms, regexes.length)) {
-    const paged = await fetchAllPages(request.params, '', request.signal, trackPage);
-    sweep = sweepMeta(paged);
-
-    if (terms.length === 0) {
-      listing = [...paged.merchants]
-        .sort((a, b) => a.distanciaMetros - b.distanciaMetros)
-        .map((merchant) => ({ merchant, match: null }));
-    }
-    for (const item of regexes) {
-      hitsByTerm.set(item.term, selectHits(paged.merchants, item.pattern));
-    }
-
-    finishStep();
-    if (literals.length > 0) await sleep(DEFAULT_SLEEP_MS, request.signal);
-  }
-
-  for (const [index, item] of literals.entries()) {
-    const paged = await fetchAllPages(
-      request.params,
-      sanitizeName(item.term),
-      request.signal,
-      trackPage,
-    );
-    hitsByTerm.set(item.term, selectHits(paged.merchants, item.pattern));
-    finishStep();
-    if (index < literals.length - 1) await sleep(DEFAULT_SLEEP_MS, request.signal);
-  }
-
-  return {
-    results: compiled.map((item) => ({ term: item.term, hits: hitsByTerm.get(item.term) ?? [] })),
-    sweep,
-    listing,
-  };
-}
-
-const KM = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
-
-function formatDistance(meters: number): string {
-  if (!Number.isFinite(meters) || meters < 0) return 'distância desconhecida';
-  return meters < 1000 ? `${Math.round(meters)} m` : `${KM.format(meters / 1000)} km`;
-}
-
-function formatCnpj(cnpj: string): string | null {
-  const digits = cnpj.replace(/\D/g, '');
-  if (digits.length !== 14) return null;
-  return digits.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
-}
-
-function telHref(contact: string): string | null {
-  const digits = contact.replace(/\D/g, '');
-  if (digits.length < 10 || digits.length > 15) return null;
-  return `tel:+${digits}`;
-}
-
-function walkUrl(merchant: Merchant): string {
-  const { latitude, longitude, fantasyName, address } = merchant;
-  const destination =
-    latitude !== null && longitude !== null
-      ? `${latitude},${longitude}`
-      : `${fantasyName} ${address}`;
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}&travelmode=walking`;
-}
-
 function Highlight({ text, range }: { text: string; range: MatchRange | null }): ReactElement {
   if (!range) return <>{text}</>;
   const [start, end] = range;
-  if (start < 0 || end > text.length || start >= end) return <>{text}</>;
 
   return (
     <>
@@ -563,21 +135,6 @@ function ResultCard({ result }: { result: TargetResult }): ReactElement {
       )}
     </article>
   );
-}
-
-function formatHitsForClipboard(hits: MerchantHit[]): string {
-  const header = ['Nome', 'Endereço', 'Benefícios', 'CNPJ', 'Contato', 'Distância'].join('\t');
-  const rows = hits.map(({ merchant }) =>
-    [
-      merchant.fantasyName,
-      merchant.address,
-      merchant.benefits.join(', '),
-      formatCnpj(merchant.cnpj) ?? merchant.cnpj,
-      merchant.contact,
-      formatDistance(merchant.distanciaMetros),
-    ].join('\t'),
-  );
-  return [header, ...rows].join('\n');
 }
 
 function CopyHitsButton({ hits }: { hits: MerchantHit[] }): ReactElement {
@@ -803,12 +360,6 @@ interface FormState {
   benefits: Benefit[];
 }
 
-interface GeocodeHit {
-  displayName: string;
-  lat: string;
-  lon: string;
-}
-
 type GeoState = 'idle' | 'locating' | 'located' | 'denied' | 'unsupported' | 'address';
 
 const GEO_MESSAGE: Record<GeoState, string> = {
@@ -820,67 +371,6 @@ const GEO_MESSAGE: Record<GeoState, string> = {
   unsupported: 'Este navegador não expõe geolocalização. Busque um endereço acima.',
 };
 
-async function searchAddress(query: string, signal: AbortSignal): Promise<GeocodeHit[]> {
-  const url = new URL(NOMINATIM_URL);
-  url.searchParams.set('format', 'json');
-  url.searchParams.set('limit', '5');
-  url.searchParams.set('countrycodes', 'br');
-  url.searchParams.set('addressdetails', '0');
-  url.searchParams.set('q', query);
-
-  const response = await fetch(url, {
-    signal,
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) throw new Error('Falha ao buscar endereço.');
-
-  const data: unknown = await response.json();
-  if (!Array.isArray(data)) return [];
-
-  return data.flatMap((item) => {
-    if (
-      typeof item !== 'object' ||
-      item === null ||
-      typeof (item as { display_name?: unknown }).display_name !== 'string' ||
-      typeof (item as { lat?: unknown }).lat !== 'string' ||
-      typeof (item as { lon?: unknown }).lon !== 'string'
-    ) {
-      return [];
-    }
-    const hit = item as { display_name: string; lat: string; lon: string };
-    return [{ displayName: hit.display_name, lat: hit.lat, lon: hit.lon }];
-  });
-}
-
-async function reverseAddress(
-  latitude: number,
-  longitude: number,
-  signal: AbortSignal,
-): Promise<string | null> {
-  const url = new URL(NOMINATIM_REVERSE_URL);
-  url.searchParams.set('format', 'json');
-  url.searchParams.set('lat', String(latitude));
-  url.searchParams.set('lon', String(longitude));
-  url.searchParams.set('zoom', '18');
-  url.searchParams.set('addressdetails', '0');
-
-  const response = await fetch(url, {
-    signal,
-    headers: { Accept: 'application/json' },
-  });
-  if (!response.ok) throw new Error('Falha ao resolver endereço.');
-
-  const data: unknown = await response.json();
-  if (
-    typeof data !== 'object' ||
-    data === null ||
-    typeof (data as { display_name?: unknown }).display_name !== 'string'
-  ) {
-    return null;
-  }
-  return (data as { display_name: string }).display_name;
-}
-
 interface AddressFill {
   id: number;
   label: string;
@@ -888,7 +378,7 @@ interface AddressFill {
 
 interface AddressFieldProps {
   disabled: boolean;
-  initialQuery?: string;
+  initialQuery: string;
   onPick: (hit: GeocodeHit) => void;
   onEdit: () => void;
   onClear: () => void;
@@ -896,7 +386,7 @@ interface AddressFieldProps {
 
 function AddressField({
   disabled,
-  initialQuery = '',
+  initialQuery,
   onPick,
   onEdit,
   onClear,
@@ -951,7 +441,7 @@ function AddressField({
     }
 
     setStatus('loading');
-    timerRef.current = setTimeout(() => {
+    const timer = setTimeout(() => {
       const controller = new AbortController();
       abortRef.current = controller;
       void searchAddress(trimmed, controller.signal)
@@ -969,9 +459,10 @@ function AddressField({
           setStatus('error');
         });
     }, GEOCODE_DEBOUNCE_MS);
+    timerRef.current = timer;
 
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      clearTimeout(timer);
       abortRef.current?.abort();
     };
   }, [query]);
@@ -1030,7 +521,6 @@ function AddressField({
           }}
           onKeyDown={onKeyDown}
           onBlur={() => {
-            // Delay so a mousedown on a suggestion still registers.
             window.setTimeout(() => setOpen(false), 120);
           }}
           onFocus={() => {
@@ -1139,12 +629,10 @@ function SearchPanel({
 
           void reverseAddress(position.coords.latitude, position.coords.longitude, controller.signal)
             .then((label) => {
-              if (seq !== locateSeq.current || !label) return;
+              if (!label) return;
               setAddressFill({ id: seq, label });
             })
-            .catch((error: unknown) => {
-              if (error instanceof DOMException && error.name === 'AbortError') return;
-            });
+            .catch(() => undefined);
         },
         () => {
           if (seq !== locateSeq.current) return;
@@ -1330,17 +818,6 @@ interface Search {
   terms: string[];
 }
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: false,
-      staleTime: 5 * 60_000,
-      gcTime: 30 * 60_000,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
-
 const INITIAL_FORM: FormState = {
   lat: '',
   lon: '',
@@ -1350,12 +827,6 @@ const INITIAL_FORM: FormState = {
 
 function parseCoordinate(raw: string): number {
   return Number(raw.trim().replace(',', '.'));
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof ApiError || error instanceof PatternError) return error.message;
-  if (error instanceof InvalidParamsError) return error.message;
-  return 'Falha inesperada ao consultar a rede credenciada.';
 }
 
 function SearchPage(): ReactElement {
@@ -1477,7 +948,7 @@ function SearchPage(): ReactElement {
                 <div
                   className="h-full rounded-full bg-red-500 transition-all"
                   style={{
-                    width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 8}%`,
+                    width: `${(progress.done / progress.total) * 100}%`,
                   }}
                 />
               </div>
@@ -1541,9 +1012,13 @@ function SearchPage(): ReactElement {
   );
 }
 
-export default function App(): ReactElement {
+interface AppProps {
+  client: QueryClient;
+}
+
+export default function App({ client }: AppProps): ReactElement {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={client}>
       <SearchPage />
     </QueryClientProvider>
   );
