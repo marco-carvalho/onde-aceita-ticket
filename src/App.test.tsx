@@ -611,9 +611,7 @@ describe('search results', () => {
     await alimentacao.click();
     await listButton.click();
 
-    await expect
-      .element(alert)
-      .toHaveTextContent('Não foi possível falar com a API da Ticket. Verifique a conexão.');
+    await expect.element(alert).toHaveTextContent('escolha ao menos um benefício');
     expect(calls.edenred).toHaveLength(2);
   });
 

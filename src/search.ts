@@ -228,13 +228,14 @@ async function fetchMerchants(
   page: number,
   signal?: AbortSignal,
 ): Promise<Merchant[]> {
+  const body = JSON.stringify(buildPayload(params, name, page));
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(API_URL, {
       method: 'POST',
       headers: HEADERS,
-      body: JSON.stringify(buildPayload(params, name, page)),
+      body,
       referrerPolicy: 'no-referrer',
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });

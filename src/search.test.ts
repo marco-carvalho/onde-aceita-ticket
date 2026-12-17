@@ -100,27 +100,17 @@ describe('runSearch', () => {
     });
   });
 
-  it.each([
-    ['a radius that is not a number', { ...PARAMS, radius: Number.NaN }],
-    ['a latitude out of range', { ...PARAMS, latitude: 91 }],
-    ['a longitude out of range', { ...PARAMS, longitude: -181 }],
-    ['no benefit', { ...PARAMS, benefits: [] }],
-  ])('reports %s as a failure to reach the API without calling it', async (_case, params) => {
+  it.each<[string, SearchParams, string[], string]>([
+    ['a radius that is not a number', { ...PARAMS, radius: Number.NaN }, [], 'raio deve ser um número'],
+    ['a latitude out of range', { ...PARAMS, latitude: 91 }, [], 'latitude fora do intervalo válido'],
+    ['a longitude out of range', { ...PARAMS, longitude: -181 }, ['KEBAB'], 'longitude fora do intervalo válido'],
+    ['no benefit', { ...PARAMS, benefits: [] }, [], 'escolha ao menos um benefício'],
+    ['a name longer than 120 characters', PARAMS, ['A'.repeat(121)], 'termo maior que 120 caracteres'],
+    ['an expression longer than 200 characters', PARAMS, [`${'A'.repeat(200)}.*`], 'expressão maior que 200 caracteres'],
+  ])('rejects %s before calling the API', async (_case, params, terms, message) => {
     const calls = stubNetwork();
 
-    await expect(failureOf(runSearch({ params, terms: [] }))).resolves.toBe(
-      'Não foi possível falar com a API da Ticket. Verifique a conexão.',
-    );
-    expect(calls.edenred).toHaveLength(0);
-  });
-
-  it.each([
-    ['a name longer than 120 characters', 'A'.repeat(121), 'termo maior que 120 caracteres'],
-    ['an expression longer than 200 characters', `${'A'.repeat(200)}.*`, 'expressão maior que 200 caracteres'],
-  ])('rejects %s before calling the API', async (_case, term, message) => {
-    const calls = stubNetwork();
-
-    await expect(failureOf(runSearch({ params: PARAMS, terms: [term] }))).resolves.toBe(message);
+    await expect(failureOf(runSearch({ params, terms }))).resolves.toBe(message);
     expect(calls.edenred).toHaveLength(0);
   });
 
