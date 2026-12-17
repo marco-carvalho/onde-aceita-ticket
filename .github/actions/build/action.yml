@@ -1,5 +1,5 @@
 name: Build
-description: Install dependencies, lint, build and smoke test the site
+description: Install dependencies, lint, test, build and smoke test the site
 
 runs:
   using: composite
@@ -12,9 +12,11 @@ runs:
       shell: bash
     - run: npm run lint
       shell: bash
-    - run: npm run build
-      shell: bash
     - run: npx playwright install --with-deps chromium
+      shell: bash
+    - run: npm test
+      shell: bash
+    - run: npm run build
       shell: bash
     - run: npm run test:e2e
       shell: bash
