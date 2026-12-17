@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 
@@ -258,6 +259,7 @@ describe('geolocation', () => {
     const calls = stubNetwork({ reverse: () => json(PAULISTA_REVERSE) });
 
     await renderApp();
+    await expect.element(nearby).toBeInTheDocument();
     await expect.element(address).toHaveValue(PAULISTA_REVERSE.display_name);
 
     await clearButton.click();
@@ -267,6 +269,45 @@ describe('geolocation', () => {
     await expect.element(page.getByText('Busque um endereço ou use sua localização.')).toBeInTheDocument();
     await expect.element(locationButton).toHaveAttribute('aria-pressed', 'false');
     expect(calls.search).toHaveLength(0);
+
+    await listButton.click();
+
+    await expect.element(alert).toHaveTextContent('Escolha um endereço ou use sua localização.');
+    expect(calls.edenred).toHaveLength(1);
+  });
+
+  it.each([
+    ['the location is denied', denyPosition],
+    ['the browser has no geolocation', removeGeolocation],
+  ])('asks for a center instead of searching when %s', async (_case, setup) => {
+    setup();
+    const calls = stubNetwork();
+
+    await renderApp();
+    await listButton.click();
+
+    await expect.element(alert).toHaveTextContent('Escolha um endereço ou use sua localização.');
+    expect(calls.edenred).toHaveLength(0);
+  });
+
+  it('keeps what the user types when the reverse lookup answers late, and still searches around them', async () => {
+    grantPosition(HERE.latitude, HERE.longitude);
+    const reverse = deferred();
+    const calls = stubNetwork({ reverse: () => reverse.promise, search: () => json(PAULISTA_SEARCH) });
+
+    await renderApp();
+    await expect.element(nearby).toBeInTheDocument();
+    await address.fill('Avenida Paulista');
+    await expect.element(options.nth(2)).toBeInTheDocument();
+
+    expect(calls.reverse[0].signal.aborted).toBe(true);
+    reverse.resolve(json(PAULISTA_REVERSE));
+
+    await expect.element(address).toHaveValue('Avenida Paulista');
+    await expect.element(options.nth(2)).toBeInTheDocument();
+    await listButton.click();
+    await expect.poll(() => calls.edenred).toHaveLength(2);
+    expect(calls.edenred[1].payload).toMatchObject({ latitude: -23.56141, longitude: -46.65661 });
   });
 });
 
@@ -375,6 +416,29 @@ describe('address search', () => {
 
     await expect.element(nearby).toBeInTheDocument();
     expect(calls.edenred[0].payload).toMatchObject({ latitude: -23.56159, longitude: -46.65656 });
+  });
+
+  it('keeps the suggestions open when the field is focused again right after leaving it', async () => {
+    denyPosition();
+    stubNetwork({ search: () => json(PAULISTA_SEARCH) });
+    const listbox = page.getByRole('listbox');
+
+    await renderApp();
+    await address.fill('Avenida Paulista');
+    await expect.element(options.nth(2)).toBeInTheDocument();
+    const input = address.element();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    input.blur();
+    flushSync(() => vi.advanceTimersByTime(100));
+    expect(listbox.query()).not.toBeNull();
+    input.focus();
+    flushSync(() => vi.advanceTimersByTime(200));
+    expect(listbox.query()).not.toBeNull();
+
+    input.blur();
+    flushSync(() => vi.advanceTimersByTime(120));
+    expect(listbox.query()).toBeNull();
   });
 
   it('says when nothing usable comes back', async () => {

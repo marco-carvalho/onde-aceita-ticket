@@ -399,7 +399,10 @@ function AddressField({
   const [active, setActive] = useState(-1);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeTimerRef = useRef<number | undefined>(undefined);
   const skipSearchRef = useRef(initialQuery !== '');
+
+  useEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
 
   function commitLabel(label: string): void {
     skipSearchRef.current = true;
@@ -521,9 +524,10 @@ function AddressField({
           }}
           onKeyDown={onKeyDown}
           onBlur={() => {
-            window.setTimeout(() => setOpen(false), 120);
+            closeTimerRef.current = window.setTimeout(() => setOpen(false), 120);
           }}
           onFocus={() => {
+            window.clearTimeout(closeTimerRef.current);
             if (hits.length > 0) setOpen(true);
           }}
         />
@@ -668,6 +672,7 @@ function SearchPanel({
   }
 
   function editAddress(): void {
+    reverseAbort.current?.abort();
     if (geoState === 'located') setGeoState('address');
   }
 
@@ -826,7 +831,8 @@ const INITIAL_FORM: FormState = {
 };
 
 function parseCoordinate(raw: string): number {
-  return Number(raw.trim().replace(',', '.'));
+  const normalized = raw.trim().replace(',', '.');
+  return normalized === '' ? Number.NaN : Number(normalized);
 }
 
 function SearchPage(): ReactElement {
