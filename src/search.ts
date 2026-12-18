@@ -197,29 +197,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+function textField(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function numberField(value: unknown): number | null {
+  return typeof value === 'number' ? value : null;
+}
+
+function textList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string')
+    : [];
+}
+
+function parseMerchant(item: unknown): Merchant | null {
+  if (!isRecord(item) || typeof item.fantasyName !== 'string') return null;
+  return {
+    cnpj: textField(item.cnpj),
+    fantasyName: item.fantasyName,
+    address: textField(item.address),
+    contact: textField(item.contact),
+    latitude: numberField(item.latitude),
+    longitude: numberField(item.longitude),
+    distanciaMetros: numberField(item.distanciaMetros) ?? 0,
+    benefits: textList(item.benefits),
+  };
+}
+
 function parseMerchants(payload: unknown): Merchant[] {
   if (!isRecord(payload) || payload.success !== true) {
     throw new ApiError('A API da Ticket recusou a consulta.');
   }
   if (!Array.isArray(payload.value)) return [];
 
-  const merchants: Merchant[] = [];
-  for (const item of payload.value) {
-    if (!isRecord(item) || typeof item.fantasyName !== 'string') continue;
-    merchants.push({
-      cnpj: typeof item.cnpj === 'string' ? item.cnpj : '',
-      fantasyName: item.fantasyName,
-      address: typeof item.address === 'string' ? item.address : '',
-      contact: typeof item.contact === 'string' ? item.contact : '',
-      latitude: typeof item.latitude === 'number' ? item.latitude : null,
-      longitude: typeof item.longitude === 'number' ? item.longitude : null,
-      distanciaMetros: typeof item.distanciaMetros === 'number' ? item.distanciaMetros : 0,
-      benefits: Array.isArray(item.benefits)
-        ? item.benefits.filter((benefit): benefit is string => typeof benefit === 'string')
-        : [],
-    });
-  }
-  return merchants;
+  return payload.value.flatMap((item) => parseMerchant(item) ?? []);
 }
 
 async function fetchMerchants(

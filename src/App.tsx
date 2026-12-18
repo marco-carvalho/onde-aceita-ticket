@@ -376,6 +376,8 @@ interface AddressFill {
   label: string;
 }
 
+type SuggestionStatus = 'idle' | 'loading' | 'empty' | 'error';
+
 interface AddressFieldProps {
   disabled: boolean;
   initialQuery: string;
@@ -395,7 +397,7 @@ function AddressField({
   const [query, setQuery] = useState(initialQuery);
   const [hits, setHits] = useState<GeocodeHit[]>([]);
   const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'empty' | 'error'>('idle');
+  const [status, setStatus] = useState<SuggestionStatus>('idle');
   const [active, setActive] = useState(-1);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -572,16 +574,27 @@ function AddressField({
           ))}
         </ul>
       )}
-      <p className="mt-1.5 text-xs text-stone-500">
-        {status === 'loading' && 'Buscando endereços...'}
-        {status === 'empty' && 'Nenhum endereço encontrado.'}
-        {status === 'error' && 'Não foi possível buscar o endereço agora.'}
-        {status === 'idle' &&
-          query.trim().length < GEOCODE_MIN_CHARS &&
-          'Digite pelo menos 3 caracteres e escolha uma sugestão.'}
-      </p>
+      <AddressHint status={status} query={query} />
     </div>
   );
+}
+
+function AddressHint({ status, query }: { status: SuggestionStatus; query: string }): ReactElement {
+  return (
+    <p className="mt-1.5 text-xs text-stone-500">
+      {status === 'loading' && 'Buscando endereços...'}
+      {status === 'empty' && 'Nenhum endereço encontrado.'}
+      {status === 'error' && 'Não foi possível buscar o endereço agora.'}
+      {status === 'idle' &&
+        query.trim().length < GEOCODE_MIN_CHARS &&
+        'Digite pelo menos 3 caracteres e escolha uma sugestão.'}
+    </p>
+  );
+}
+
+interface Coordinates {
+  lat: string;
+  lon: string;
 }
 
 interface SearchPanelProps {
@@ -590,19 +603,23 @@ interface SearchPanelProps {
   loading: boolean;
   onFormChange: (patch: Partial<FormState>) => void;
   onTermsChange: (terms: string[]) => void;
-  onSubmit: (coords?: { lat: string; lon: string }) => void;
+  onSubmit: (coords?: Coordinates) => void;
   onCancel: () => void;
 }
 
-function SearchPanel({
-  form,
-  terms,
-  loading,
-  onFormChange,
-  onTermsChange,
-  onSubmit,
-  onCancel,
-}: SearchPanelProps): ReactElement {
+interface LocationCenter {
+  geoState: GeoState;
+  addressFill: AddressFill | null;
+  retryLocation: () => void;
+  pickAddress: (hit: GeocodeHit) => void;
+  editAddress: () => void;
+  clearAddress: () => void;
+}
+
+function useLocationCenter(
+  onFormChange: (patch: Partial<FormState>) => void,
+  onSubmit: (coords?: Coordinates) => void,
+): LocationCenter {
   const [geoState, setGeoState] = useState<GeoState>(() =>
     'geolocation' in navigator ? 'locating' : 'unsupported',
   );
@@ -611,8 +628,6 @@ function SearchPanel({
   const reverseAbort = useRef<AbortController | null>(null);
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
-  const calls = plannedRequests(terms);
-  const inMemory = terms.length === 0 || terms.some(looksLikeRegex);
 
   const locate = useCallback(
     (autoSubmit = false) => {
@@ -684,7 +699,121 @@ function SearchPanel({
     setGeoState('geolocation' in navigator ? 'idle' : 'unsupported');
   }
 
+  return { geoState, addressFill, retryLocation, pickAddress, editAddress, clearAddress };
+}
+
+function LocationControls({
+  geoState,
+  onRetry,
+}: {
+  geoState: GeoState;
+  onRetry: () => void;
+}): ReactElement {
   const usingLocation = geoState === 'located' || geoState === 'locating';
+
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={geoState === 'locating' || geoState === 'unsupported'}
+          aria-pressed={geoState === 'located'}
+          className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+            usingLocation
+              ? 'border-red-500/60 bg-red-500/20 text-red-300'
+              : 'border-white/10 text-stone-300 hover:bg-white/5'
+          }`}
+        >
+          {geoState === 'locating'
+            ? 'Localizando...'
+            : geoState === 'located'
+              ? 'Usando minha localização'
+              : 'Usar minha localização'}
+        </button>
+      </div>
+      <p
+        className={`mt-1.5 text-xs ${
+          geoState === 'denied' || geoState === 'unsupported'
+            ? 'text-red-300'
+            : 'text-stone-500'
+        }`}
+      >
+        {GEO_MESSAGE[geoState]}
+      </p>
+    </>
+  );
+}
+
+function BenefitPicker({
+  selected,
+  onChange,
+}: {
+  selected: Benefit[];
+  onChange: (benefits: Benefit[]) => void;
+}): ReactElement {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {BENEFITS.map((benefit) => {
+        const active = selected.includes(benefit);
+        return (
+          <button
+            key={benefit}
+            type="button"
+            aria-pressed={active}
+            onClick={() =>
+              onChange(
+                active
+                  ? selected.filter((current) => current !== benefit)
+                  : [...selected, benefit],
+              )
+            }
+            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 ${
+              active
+                ? 'border-red-500/60 bg-red-500/20 text-red-300'
+                : 'border-white/10 text-stone-400 hover:bg-white/5'
+            }`}
+          >
+            {BENEFIT_LABEL[benefit]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function SubmitSection({ terms }: { terms: string[] }): ReactElement {
+  const calls = plannedRequests(terms);
+  const inMemory = terms.length === 0 || terms.some(looksLikeRegex);
+
+  return (
+    <div>
+      <button
+        type="submit"
+        className="w-full rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-red-600"
+      >
+        {terms.length === 0 ? 'Listar credenciados por perto' : 'Consultar rede credenciada'}
+      </button>
+      <p className="mt-1.5 text-center text-xs text-stone-500">
+        {calls === 1 ? 'no mínimo 1 consulta' : `no mínimo ${calls} consultas`}
+        {inMemory ? ', filtradas em memória' : ', filtradas no servidor'}
+        {', cada uma paginada até o fim do raio'}
+      </p>
+    </div>
+  );
+}
+
+function SearchPanel({
+  form,
+  terms,
+  loading,
+  onFormChange,
+  onTermsChange,
+  onSubmit,
+  onCancel,
+}: SearchPanelProps): ReactElement {
+  const { geoState, addressFill, retryLocation, pickAddress, editAddress, clearAddress } =
+    useLocationCenter(onFormChange, onSubmit);
 
   return (
     <form
@@ -709,34 +838,7 @@ function SearchPanel({
             onEdit={editAddress}
             onClear={clearAddress}
           />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={retryLocation}
-              disabled={geoState === 'locating' || geoState === 'unsupported'}
-              aria-pressed={geoState === 'located'}
-              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
-                usingLocation
-                  ? 'border-red-500/60 bg-red-500/20 text-red-300'
-                  : 'border-white/10 text-stone-300 hover:bg-white/5'
-              }`}
-            >
-              {geoState === 'locating'
-                ? 'Localizando...'
-                : geoState === 'located'
-                  ? 'Usando minha localização'
-                  : 'Usar minha localização'}
-            </button>
-          </div>
-          <p
-            className={`mt-1.5 text-xs ${
-              geoState === 'denied' || geoState === 'unsupported'
-                ? 'text-red-300'
-                : 'text-stone-500'
-            }`}
-          >
-            {GEO_MESSAGE[geoState]}
-          </p>
+          <LocationControls geoState={geoState} onRetry={retryLocation} />
         </div>
 
         <div>
@@ -762,32 +864,10 @@ function SearchPanel({
           <span className="mb-1.5 block text-xs font-medium tracking-wide text-stone-400 uppercase">
             Benefícios
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {BENEFITS.map((benefit) => {
-              const active = form.benefits.includes(benefit);
-              return (
-                <button
-                  key={benefit}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() =>
-                    onFormChange({
-                      benefits: active
-                        ? form.benefits.filter((current) => current !== benefit)
-                        : [...form.benefits, benefit],
-                    })
-                  }
-                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 ${
-                    active
-                      ? 'border-red-500/60 bg-red-500/20 text-red-300'
-                      : 'border-white/10 text-stone-400 hover:bg-white/5'
-                  }`}
-                >
-                  {BENEFIT_LABEL[benefit]}
-                </button>
-              );
-            })}
-          </div>
+          <BenefitPicker
+            selected={form.benefits}
+            onChange={(benefits) => onFormChange({ benefits })}
+          />
         </div>
       </fieldset>
 
@@ -800,19 +880,7 @@ function SearchPanel({
           Cancelar consulta
         </button>
       ) : (
-        <div>
-          <button
-            type="submit"
-            className="w-full rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-red-600"
-          >
-            {terms.length === 0 ? 'Listar credenciados por perto' : 'Consultar rede credenciada'}
-          </button>
-          <p className="mt-1.5 text-center text-xs text-stone-500">
-            {calls === 1 ? 'no mínimo 1 consulta' : `no mínimo ${calls} consultas`}
-            {inMemory ? ', filtradas em memória' : ', filtradas no servidor'}
-            {', cada uma paginada até o fim do raio'}
-          </p>
-        </div>
+        <SubmitSection terms={terms} />
       )}
     </form>
   );
@@ -835,10 +903,16 @@ function parseCoordinate(raw: string): number {
   return normalized === '' ? Number.NaN : Number(normalized);
 }
 
-function SearchPage(): ReactElement {
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
-  const [terms, setTerms] = useState<string[]>([]);
+interface MerchantSearch {
+  outcome: SearchOutcome | null;
+  loading: boolean;
+  error: string;
+  progress: SearchProgress;
+  submit: (coords?: Coordinates) => void;
+  cancel: () => void;
+}
 
+function useMerchantSearch(form: FormState, terms: string[]): MerchantSearch {
   const [search, setSearch] = useState<Search | null>(null);
   const [formError, setFormError] = useState('');
   const [progress, setProgress] = useState<SearchProgress>({ done: 0, total: 0, page: 0 });
@@ -857,20 +931,11 @@ function SearchPage(): ReactElement {
       : skipToken,
   });
 
-  const outcome = query.data ?? null;
-  const loading = query.isFetching;
-  const error = formError || (query.isError ? describeError(query.error) : '');
-  const accepted = outcome?.results.filter((item) => item.hits.length > 0).length ?? 0;
-
-  const patchForm = useCallback((patch: Partial<FormState>): void => {
-    setForm((current) => ({ ...current, ...patch }));
-  }, []);
-
   function cancel(): void {
     void client.cancelQueries({ queryKey: ['merchants', search], exact: true });
   }
 
-  function submit(coords?: { lat: string; lon: string }): void {
+  function submit(coords?: Coordinates): void {
     const latitude = parseCoordinate(coords?.lat ?? form.lat);
     const longitude = parseCoordinate(coords?.lon ?? form.lon);
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
@@ -892,6 +957,97 @@ function SearchPage(): ReactElement {
     }
     setSearch(next);
   }
+
+  return {
+    outcome: query.data ?? null,
+    loading: query.isFetching,
+    error: formError || (query.isError ? describeError(query.error) : ''),
+    progress,
+    submit,
+    cancel,
+  };
+}
+
+function ProgressNotice({ progress }: { progress: SearchProgress }): ReactElement {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-stone-300 backdrop-blur-sm">
+      {progress.total > 1
+        ? `Consultando ${Math.min(progress.done + 1, progress.total)} de ${progress.total} termos`
+        : 'Baixando credenciados ao redor do ponto'}
+      {progress.page > 1 && `, página ${progress.page}`}...
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full bg-red-500 transition-all"
+          style={{
+            width: `${(progress.done / progress.total) * 100}%`,
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function OutcomeView({ outcome, radius }: { outcome: SearchOutcome; radius: number }): ReactElement {
+  const accepted = outcome.results.filter((item) => item.hits.length > 0).length;
+
+  return (
+    <>
+      {outcome.sweep && <SweepBanner meta={outcome.sweep} radius={radius} />}
+
+      {outcome.listing ? (
+        <MerchantList hits={outcome.listing} />
+      ) : (
+        <>
+          <p className="px-1 text-sm text-stone-400">
+            {accepted} de {outcome.results.length}{' '}
+            {outcome.results.length === 1 ? 'termo aceita' : 'termos aceitam'} o benefício.
+          </p>
+          {outcome.results.map((result) => (
+            <ResultCard key={result.term.toUpperCase()} result={result} />
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+
+function HowToUse(): ReactElement {
+  return (
+    <section className="rounded-2xl border border-white/10 bg-white/5 px-5 py-6 text-sm text-stone-400 backdrop-blur-sm">
+      <h2 className="mb-2 font-semibold text-stone-200">Como usar</h2>
+      <ul className="flex list-disc flex-col gap-1.5 pl-4">
+        <li>
+          Informar nome é opcional. Sem nenhum termo, a varredura lista todos os
+          credenciados ao redor do ponto, do mais perto ao mais longe.
+        </li>
+        <li>
+          Cada nome vira uma consulta filtrada no servidor da Ticket, que cobre o raio
+          inteiro. É a forma confiável de dizer se um lugar aceita ou não.
+        </li>
+        <li>
+          Todo termo pode ser expressão regular. Com metacaractere, como{' '}
+          <code>MERCADO D[EO] CAFE</code>, o filtro roda em memória sobre a varredura. A API
+          entrega no máximo 1000 credenciados por página, então percorremos as páginas até
+          acabar, o que em região densa custa várias chamadas seguidas.
+        </li>
+        <li>
+          A comparação ignora acento e maiúscula. Termo sem metacaractere ancora no início
+          da palavra: ILLA não casa dentro de VILLA, mas TAPIOQUEIRA ainda casa em
+          TAPIOQUEIRAS.
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+function SearchPage(): ReactElement {
+  const [form, setForm] = useState<FormState>(INITIAL_FORM);
+  const [terms, setTerms] = useState<string[]>([]);
+  const { outcome, loading, error, progress, submit, cancel } = useMerchantSearch(form, terms);
+
+  const patchForm = useCallback((patch: Partial<FormState>): void => {
+    setForm((current) => ({ ...current, ...patch }));
+  }, []);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
@@ -944,69 +1100,11 @@ function SearchPage(): ReactElement {
             </p>
           )}
 
-          {loading && (
-            <div className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-stone-300 backdrop-blur-sm">
-              {progress.total > 1
-                ? `Consultando ${Math.min(progress.done + 1, progress.total)} de ${progress.total} termos`
-                : 'Baixando credenciados ao redor do ponto'}
-              {progress.page > 1 && `, página ${progress.page}`}...
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-red-500 transition-all"
-                  style={{
-                    width: `${(progress.done / progress.total) * 100}%`,
-                  }}
-                />
-              </div>
-            </div>
-          )}
+          {loading && <ProgressNotice progress={progress} />}
 
-          {outcome && !loading && (
-            <>
-              {outcome.sweep && <SweepBanner meta={outcome.sweep} radius={form.radius} />}
+          {outcome && !loading && <OutcomeView outcome={outcome} radius={form.radius} />}
 
-              {outcome.listing ? (
-                <MerchantList hits={outcome.listing} />
-              ) : (
-                <>
-                  <p className="px-1 text-sm text-stone-400">
-                    {accepted} de {outcome.results.length}{' '}
-                    {outcome.results.length === 1 ? 'termo aceita' : 'termos aceitam'} o benefício.
-                  </p>
-                  {outcome.results.map((result) => (
-                    <ResultCard key={result.term.toUpperCase()} result={result} />
-                  ))}
-                </>
-              )}
-            </>
-          )}
-
-          {!outcome && !loading && !error && (
-            <section className="rounded-2xl border border-white/10 bg-white/5 px-5 py-6 text-sm text-stone-400 backdrop-blur-sm">
-              <h2 className="mb-2 font-semibold text-stone-200">Como usar</h2>
-              <ul className="flex list-disc flex-col gap-1.5 pl-4">
-                <li>
-                  Informar nome é opcional. Sem nenhum termo, a varredura lista todos os
-                  credenciados ao redor do ponto, do mais perto ao mais longe.
-                </li>
-                <li>
-                  Cada nome vira uma consulta filtrada no servidor da Ticket, que cobre o raio
-                  inteiro. É a forma confiável de dizer se um lugar aceita ou não.
-                </li>
-                <li>
-                  Todo termo pode ser expressão regular. Com metacaractere, como{' '}
-                  <code>MERCADO D[EO] CAFE</code>, o filtro roda em memória sobre a varredura. A API
-                  entrega no máximo 1000 credenciados por página, então percorremos as páginas até
-                  acabar, o que em região densa custa várias chamadas seguidas.
-                </li>
-                <li>
-                  A comparação ignora acento e maiúscula. Termo sem metacaractere ancora no início
-                  da palavra: ILLA não casa dentro de VILLA, mas TAPIOQUEIRA ainda casa em
-                  TAPIOQUEIRAS.
-                </li>
-              </ul>
-            </section>
-          )}
+          {!outcome && !loading && !error && <HowToUse />}
         </main>
       </div>
 
