@@ -7,7 +7,7 @@ export const HIRO = {
   longitude: -46.6564943,
   distanciaMetros: 12,
   benefits: ['Restaurante'],
-};
+}
 
 export const KEBAB = {
   cnpj: '36671991000181',
@@ -18,7 +18,7 @@ export const KEBAB = {
   longitude: -46.6564943,
   distanciaMetros: 140,
   benefits: ['Restaurante', 'Alimentação'],
-};
+}
 
 export const KEBAB_HOUSE = {
   cnpj: '12345678000190',
@@ -29,7 +29,7 @@ export const KEBAB_HOUSE = {
   longitude: -46.6611,
   distanciaMetros: 820,
   benefits: ['Restaurante'],
-};
+}
 
 export const ACONCHEGO = {
   cnpj: '65290311000188',
@@ -40,7 +40,7 @@ export const ACONCHEGO = {
   longitude: -46.6564943,
   distanciaMetros: 1234,
   benefits: ['Restaurante', 'Alimentação'],
-};
+}
 
 export const DOCERIA = {
   cnpj: '68930521000181',
@@ -51,7 +51,7 @@ export const DOCERIA = {
   longitude: null,
   distanciaMetros: 19,
   benefits: ['Plus'],
-};
+}
 
 export const MERCADO_DO_CAFE = {
   cnpj: '10795768000152',
@@ -62,7 +62,7 @@ export const MERCADO_DO_CAFE = {
   longitude: -46.6631,
   distanciaMetros: 410,
   benefits: ['Restaurante'],
-};
+}
 
 export const BIERSTRASSE = {
   cnpj: '22333444000155',
@@ -73,9 +73,9 @@ export const BIERSTRASSE = {
   longitude: -46.6588,
   distanciaMetros: -1,
   benefits: ['Restaurante'],
-};
+}
 
-export const ROUTE_MERCHANTS = [HIRO, KEBAB, ACONCHEGO, DOCERIA, BIERSTRASSE];
+export const ROUTE_MERCHANTS = [HIRO, KEBAB, ACONCHEGO, DOCERIA, BIERSTRASSE]
 
 export const PAULISTA_SEARCH = [
   {
@@ -126,7 +126,7 @@ export const PAULISTA_SEARCH = [
     display_name: 'Avenida Paulista, 1578, Cerqueira César, São Paulo, Região Sudeste, 01311-200, Brasil',
     boundingbox: ['-23.5616394', '-23.5615394', '-46.6566085', '-46.6565085'],
   },
-];
+]
 
 export const PAULISTA_REVERSE = {
   place_id: 8884839,
@@ -144,6 +144,6 @@ export const PAULISTA_REVERSE = {
   display_name:
     'Avenida Paulista, 1578, 1600, Avenida Paulista, Cerqueira César, Jardim Paulista, São Paulo, Região Sudeste, 01311-200, Brasil',
   boundingbox: ['-23.5616394', '-23.5615394', '-46.6566085', '-46.6565085'],
-};
+}
 
-export const HERE = { latitude: -23.561414, longitude: -46.656612 };
+export const HERE = { latitude: -23.561414, longitude: -46.656612 }

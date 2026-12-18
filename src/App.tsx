@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
   type QueryClient,
-} from '@tanstack/react-query';
+} from '@tanstack/react-query'
 import {
   useCallback,
   useEffect,
@@ -14,10 +14,10 @@ import {
   useState,
   type KeyboardEvent,
   type ReactElement,
-} from 'react';
+} from 'react'
 
-import { formatCnpj, formatDistance, formatHitsForClipboard, telHref, walkUrl } from './format';
-import { reverseAddress, searchAddress, type GeocodeHit } from './geocode';
+import { formatCnpj, formatDistance, formatHitsForClipboard, telHref, walkUrl } from './format'
+import { reverseAddress, searchAddress, type GeocodeHit } from './geocode'
 import {
   BENEFITS,
   cleanTerms,
@@ -38,19 +38,19 @@ import {
   type SearchProgress,
   type SweepMeta,
   type TargetResult,
-} from './search';
+} from './search'
 
-const GEOCODE_DEBOUNCE_MS = 400;
-const GEOCODE_MIN_CHARS = 3;
+const GEOCODE_DEBOUNCE_MS = 400
+const GEOCODE_MIN_CHARS = 3
 
 const BENEFIT_LABEL: Record<Benefit, string> = {
   RESTAURANTE: 'RESTAURANTE',
   ALIMENTACAO: 'ALIMENTAÇÃO',
-};
+}
 
 function Highlight({ text, range }: { text: string; range: MatchRange | null }): ReactElement {
-  if (!range) return <>{text}</>;
-  const [start, end] = range;
+  if (!range) return <>{text}</>
+  const [start, end] = range
 
   return (
     <>
@@ -60,13 +60,13 @@ function Highlight({ text, range }: { text: string; range: MatchRange | null }):
       </mark>
       {text.slice(end)}
     </>
-  );
+  )
 }
 
 function HitRow({ hit }: { hit: MerchantHit }): ReactElement {
-  const { merchant } = hit;
-  const phone = telHref(merchant.contact);
-  const cnpj = formatCnpj(merchant.cnpj);
+  const { merchant } = hit
+  const phone = telHref(merchant.contact)
+  const cnpj = formatCnpj(merchant.cnpj)
 
   return (
     <li className="flex flex-col gap-1 border-t border-white/5 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -100,11 +100,11 @@ function HitRow({ hit }: { hit: MerchantHit }): ReactElement {
         {formatDistance(merchant.distanciaMetros)}
       </span>
     </li>
-  );
+  )
 }
 
 function ResultCard({ result }: { result: TargetResult }): ReactElement {
-  const accepts = result.hits.length > 0;
+  const accepts = result.hits.length > 0
 
   return (
     <article className="overflow-hidden rounded-2xl border border-white/10 bg-white/5 backdrop-blur-sm">
@@ -134,34 +134,34 @@ function ResultCard({ result }: { result: TargetResult }): ReactElement {
         </p>
       )}
     </article>
-  );
+  )
 }
 
 function CopyHitsButton({ hits }: { hits: MerchantHit[] }): ReactElement {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
 
   async function copy(): Promise<void> {
     if (hits.length === 0 || !navigator.clipboard?.writeText) {
-      setStatus('failed');
-      return;
+      setStatus('failed')
+      return
     }
 
     try {
-      await navigator.clipboard.writeText(formatHitsForClipboard(hits));
-      setStatus('copied');
+      await navigator.clipboard.writeText(formatHitsForClipboard(hits))
+      setStatus('copied')
     } catch {
-      setStatus('failed');
+      setStatus('failed')
     }
   }
 
   useEffect(() => {
-    if (status === 'idle') return;
-    const timer = window.setTimeout(() => setStatus('idle'), 1_500);
-    return () => window.clearTimeout(timer);
-  }, [status]);
+    if (status === 'idle') return
+    const timer = window.setTimeout(() => setStatus('idle'), 1_500)
+    return () => window.clearTimeout(timer)
+  }, [status])
 
   const label =
-    status === 'copied' ? 'Copiado' : status === 'failed' ? 'Falhou ao copiar' : 'Copiar tabela';
+    status === 'copied' ? 'Copiado' : status === 'failed' ? 'Falhou ao copiar' : 'Copiar tabela'
 
   return (
     <button
@@ -217,7 +217,7 @@ function CopyHitsButton({ hits }: { hits: MerchantHit[] }): ReactElement {
         </svg>
       )}
     </button>
-  );
+  )
 }
 
 function MerchantList({ hits }: { hits: MerchantHit[] }): ReactElement {
@@ -248,7 +248,7 @@ function MerchantList({ hits }: { hits: MerchantHit[] }): ReactElement {
         </ul>
       )}
     </article>
-  );
+  )
 }
 
 function SweepBanner({ meta, radius }: { meta: SweepMeta; radius: number }): ReactElement {
@@ -267,7 +267,7 @@ function SweepBanner({ meta, radius }: { meta: SweepMeta; radius: number }): Rea
         </p>
       )}
     </div>
-  );
+  )
 }
 
 function TargetsField({
@@ -275,30 +275,30 @@ function TargetsField({
   onChange,
   disabled,
 }: {
-  terms: string[];
-  onChange: (terms: string[]) => void;
-  disabled: boolean;
+  terms: string[]
+  onChange: (terms: string[]) => void
+  disabled: boolean
 }): ReactElement {
-  const [draft, setDraft] = useState('');
-  const full = terms.length >= MAX_TARGETS;
+  const [draft, setDraft] = useState('')
+  const full = terms.length >= MAX_TARGETS
 
   function commit(raw: string): void {
-    const term = raw.trim();
-    if (!term) return;
+    const term = raw.trim()
+    if (!term) return
 
-    const exists = terms.some((current) => current.toUpperCase() === term.toUpperCase());
-    if (!exists && terms.length < MAX_TARGETS) onChange([...terms, term]);
-    setDraft('');
+    const exists = terms.some((current) => current.toUpperCase() === term.toUpperCase())
+    if (!exists && terms.length < MAX_TARGETS) onChange([...terms, term])
+    setDraft('')
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === 'Enter') {
-      event.preventDefault();
-      commit(draft);
-      return;
+      event.preventDefault()
+      commit(draft)
+      return
     }
     if (event.key === 'Backspace' && draft === '' && terms.length > 0) {
-      onChange(terms.slice(0, -1));
+      onChange(terms.slice(0, -1))
     }
   }
 
@@ -350,17 +350,17 @@ function TargetsField({
         expressão regular, por exemplo <code>MERCADO D[EO] CAFE</code>.
       </p>
     </div>
-  );
+  )
 }
 
 interface FormState {
-  lat: string;
-  lon: string;
-  radius: number;
-  benefits: Benefit[];
+  lat: string
+  lon: string
+  radius: number
+  benefits: Benefit[]
 }
 
-type GeoState = 'idle' | 'locating' | 'located' | 'denied' | 'unsupported' | 'address';
+type GeoState = 'idle' | 'locating' | 'located' | 'denied' | 'unsupported' | 'address'
 
 const GEO_MESSAGE: Record<GeoState, string> = {
   idle: 'Busque um endereço ou use sua localização.',
@@ -369,21 +369,21 @@ const GEO_MESSAGE: Record<GeoState, string> = {
   address: 'Centro pelo endereço escolhido.',
   denied: 'Localização indisponível. Busque um endereço acima.',
   unsupported: 'Este navegador não expõe geolocalização. Busque um endereço acima.',
-};
-
-interface AddressFill {
-  id: number;
-  label: string;
 }
 
-type SuggestionStatus = 'idle' | 'loading' | 'empty' | 'error';
+interface AddressFill {
+  id: number
+  label: string
+}
+
+type SuggestionStatus = 'idle' | 'loading' | 'empty' | 'error'
 
 interface AddressFieldProps {
-  disabled: boolean;
-  initialQuery: string;
-  onPick: (hit: GeocodeHit) => void;
-  onEdit: () => void;
-  onClear: () => void;
+  disabled: boolean
+  initialQuery: string
+  onPick: (hit: GeocodeHit) => void
+  onEdit: () => void
+  onClear: () => void
 }
 
 function AddressField({
@@ -393,111 +393,111 @@ function AddressField({
   onEdit,
   onClear,
 }: AddressFieldProps): ReactElement {
-  const listId = useId();
-  const [query, setQuery] = useState(initialQuery);
-  const [hits, setHits] = useState<GeocodeHit[]>([]);
-  const [open, setOpen] = useState(false);
-  const [status, setStatus] = useState<SuggestionStatus>('idle');
-  const [active, setActive] = useState(-1);
-  const abortRef = useRef<AbortController | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const closeTimerRef = useRef<number | undefined>(undefined);
-  const skipSearchRef = useRef(initialQuery !== '');
+  const listId = useId()
+  const [query, setQuery] = useState(initialQuery)
+  const [hits, setHits] = useState<GeocodeHit[]>([])
+  const [open, setOpen] = useState(false)
+  const [status, setStatus] = useState<SuggestionStatus>('idle')
+  const [active, setActive] = useState(-1)
+  const abortRef = useRef<AbortController | null>(null)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const closeTimerRef = useRef<number | undefined>(undefined)
+  const skipSearchRef = useRef(initialQuery !== '')
 
-  useEffect(() => () => window.clearTimeout(closeTimerRef.current), []);
+  useEffect(() => () => window.clearTimeout(closeTimerRef.current), [])
 
   function commitLabel(label: string): void {
-    skipSearchRef.current = true;
-    setQuery(label);
-    setHits([]);
-    setOpen(false);
-    setStatus('idle');
-    setActive(-1);
+    skipSearchRef.current = true
+    setQuery(label)
+    setHits([])
+    setOpen(false)
+    setStatus('idle')
+    setActive(-1)
   }
 
   function clear(): void {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    abortRef.current?.abort();
-    skipSearchRef.current = true;
-    setQuery('');
-    setHits([]);
-    setOpen(false);
-    setStatus('idle');
-    setActive(-1);
-    onClear();
+    if (timerRef.current) clearTimeout(timerRef.current)
+    abortRef.current?.abort()
+    skipSearchRef.current = true
+    setQuery('')
+    setHits([])
+    setOpen(false)
+    setStatus('idle')
+    setActive(-1)
+    onClear()
   }
 
   useEffect(() => {
     if (skipSearchRef.current) {
-      skipSearchRef.current = false;
-      return;
+      skipSearchRef.current = false
+      return
     }
 
-    if (timerRef.current) clearTimeout(timerRef.current);
-    abortRef.current?.abort();
+    if (timerRef.current) clearTimeout(timerRef.current)
+    abortRef.current?.abort()
 
-    const trimmed = query.trim();
+    const trimmed = query.trim()
     if (trimmed.length < GEOCODE_MIN_CHARS) {
-      setHits([]);
-      setOpen(false);
-      setStatus('idle');
-      setActive(-1);
-      return;
+      setHits([])
+      setOpen(false)
+      setStatus('idle')
+      setActive(-1)
+      return
     }
 
-    setStatus('loading');
+    setStatus('loading')
     const timer = setTimeout(() => {
-      const controller = new AbortController();
-      abortRef.current = controller;
+      const controller = new AbortController()
+      abortRef.current = controller
       void searchAddress(trimmed, controller.signal)
         .then((results) => {
-          setHits(results);
-          setOpen(true);
-          setActive(results.length > 0 ? 0 : -1);
-          setStatus(results.length > 0 ? 'idle' : 'empty');
+          setHits(results)
+          setOpen(true)
+          setActive(results.length > 0 ? 0 : -1)
+          setStatus(results.length > 0 ? 'idle' : 'empty')
         })
         .catch((error: unknown) => {
-          if (error instanceof DOMException && error.name === 'AbortError') return;
-          setHits([]);
-          setOpen(false);
-          setActive(-1);
-          setStatus('error');
-        });
-    }, GEOCODE_DEBOUNCE_MS);
-    timerRef.current = timer;
+          if (error instanceof DOMException && error.name === 'AbortError') return
+          setHits([])
+          setOpen(false)
+          setActive(-1)
+          setStatus('error')
+        })
+    }, GEOCODE_DEBOUNCE_MS)
+    timerRef.current = timer
 
     return () => {
-      clearTimeout(timer);
-      abortRef.current?.abort();
-    };
-  }, [query]);
+      clearTimeout(timer)
+      abortRef.current?.abort()
+    }
+  }, [query])
 
   function pick(hit: GeocodeHit): void {
-    commitLabel(hit.displayName);
-    onPick(hit);
+    commitLabel(hit.displayName)
+    onPick(hit)
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     if (event.key === 'ArrowDown' && hits.length > 0) {
-      event.preventDefault();
-      setOpen(true);
-      setActive((current) => (current + 1) % hits.length);
-      return;
+      event.preventDefault()
+      setOpen(true)
+      setActive((current) => (current + 1) % hits.length)
+      return
     }
     if (event.key === 'ArrowUp' && hits.length > 0) {
-      event.preventDefault();
-      setOpen(true);
-      setActive((current) => (current <= 0 ? hits.length - 1 : current - 1));
-      return;
+      event.preventDefault()
+      setOpen(true)
+      setActive((current) => (current <= 0 ? hits.length - 1 : current - 1))
+      return
     }
     if (event.key === 'Enter' && open && active >= 0 && hits[active]) {
-      event.preventDefault();
-      pick(hits[active]);
-      return;
+      event.preventDefault()
+      pick(hits[active])
+      return
     }
     if (event.key === 'Escape') {
-      setOpen(false);
-      setActive(-1);
+      setOpen(false)
+      setActive(-1)
     }
   }
 
@@ -521,16 +521,16 @@ function AddressField({
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
           onChange={(event) => {
-            onEdit();
-            setQuery(event.target.value);
+            onEdit()
+            setQuery(event.target.value)
           }}
           onKeyDown={onKeyDown}
           onBlur={() => {
-            closeTimerRef.current = window.setTimeout(() => setOpen(false), 120);
+            closeTimerRef.current = window.setTimeout(() => setOpen(false), 120)
           }}
           onFocus={() => {
-            window.clearTimeout(closeTimerRef.current);
-            if (hits.length > 0) setOpen(true);
+            window.clearTimeout(closeTimerRef.current)
+            if (hits.length > 0) setOpen(true)
           }}
         />
         {query !== '' && (
@@ -576,7 +576,7 @@ function AddressField({
       )}
       <AddressHint status={status} query={query} />
     </div>
-  );
+  )
 }
 
 function AddressHint({ status, query }: { status: SuggestionStatus; query: string }): ReactElement {
@@ -589,31 +589,31 @@ function AddressHint({ status, query }: { status: SuggestionStatus; query: strin
         query.trim().length < GEOCODE_MIN_CHARS &&
         'Digite pelo menos 3 caracteres e escolha uma sugestão.'}
     </p>
-  );
+  )
 }
 
 interface Coordinates {
-  lat: string;
-  lon: string;
+  lat: string
+  lon: string
 }
 
 interface SearchPanelProps {
-  form: FormState;
-  terms: string[];
-  loading: boolean;
-  onFormChange: (patch: Partial<FormState>) => void;
-  onTermsChange: (terms: string[]) => void;
-  onSubmit: (coords?: Coordinates) => void;
-  onCancel: () => void;
+  form: FormState
+  terms: string[]
+  loading: boolean
+  onFormChange: (patch: Partial<FormState>) => void
+  onTermsChange: (terms: string[]) => void
+  onSubmit: (coords?: Coordinates) => void
+  onCancel: () => void
 }
 
 interface LocationCenter {
-  geoState: GeoState;
-  addressFill: AddressFill | null;
-  retryLocation: () => void;
-  pickAddress: (hit: GeocodeHit) => void;
-  editAddress: () => void;
-  clearAddress: () => void;
+  geoState: GeoState
+  addressFill: AddressFill | null
+  retryLocation: () => void
+  pickAddress: (hit: GeocodeHit) => void
+  editAddress: () => void
+  clearAddress: () => void
 }
 
 function useLocationCenter(
@@ -622,94 +622,94 @@ function useLocationCenter(
 ): LocationCenter {
   const [geoState, setGeoState] = useState<GeoState>(() =>
     'geolocation' in navigator ? 'locating' : 'unsupported',
-  );
-  const [addressFill, setAddressFill] = useState<AddressFill | null>(null);
-  const locateSeq = useRef(0);
-  const reverseAbort = useRef<AbortController | null>(null);
-  const onSubmitRef = useRef(onSubmit);
-  onSubmitRef.current = onSubmit;
+  )
+  const [addressFill, setAddressFill] = useState<AddressFill | null>(null)
+  const locateSeq = useRef(0)
+  const reverseAbort = useRef<AbortController | null>(null)
+  const onSubmitRef = useRef(onSubmit)
+  onSubmitRef.current = onSubmit
 
   const locate = useCallback(
     (autoSubmit = false) => {
-      const seq = ++locateSeq.current;
-      reverseAbort.current?.abort();
-      const controller = new AbortController();
-      reverseAbort.current = controller;
+      const seq = ++locateSeq.current
+      reverseAbort.current?.abort()
+      const controller = new AbortController()
+      reverseAbort.current = controller
 
       navigator.geolocation.getCurrentPosition(
         (position) => {
-          if (seq !== locateSeq.current) return;
+          if (seq !== locateSeq.current) return
 
-          const lat = position.coords.latitude.toFixed(5);
-          const lon = position.coords.longitude.toFixed(5);
-          onFormChange({ lat, lon });
-          setGeoState('located');
-          if (autoSubmit) onSubmitRef.current({ lat, lon });
+          const lat = position.coords.latitude.toFixed(5)
+          const lon = position.coords.longitude.toFixed(5)
+          onFormChange({ lat, lon })
+          setGeoState('located')
+          if (autoSubmit) onSubmitRef.current({ lat, lon })
 
           void reverseAddress(position.coords.latitude, position.coords.longitude, controller.signal)
             .then((label) => {
-              if (!label) return;
-              setAddressFill({ id: seq, label });
+              if (!label) return
+              setAddressFill({ id: seq, label })
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
         },
         () => {
-          if (seq !== locateSeq.current) return;
-          setGeoState('denied');
+          if (seq !== locateSeq.current) return
+          setGeoState('denied')
         },
         { timeout: 10_000, maximumAge: 60_000 },
-      );
+      )
     },
     [onFormChange],
-  );
+  )
 
   useEffect(() => {
-    if ('geolocation' in navigator) locate(true);
+    if ('geolocation' in navigator) locate(true)
     return () => {
-      locateSeq.current += 1;
-      reverseAbort.current?.abort();
-    };
-  }, [locate]);
+      locateSeq.current += 1
+      reverseAbort.current?.abort()
+    }
+  }, [locate])
 
   function retryLocation(): void {
-    setGeoState('locating');
-    locate();
+    setGeoState('locating')
+    locate()
   }
 
   function pickAddress(hit: GeocodeHit): void {
-    locateSeq.current += 1;
-    reverseAbort.current?.abort();
+    locateSeq.current += 1
+    reverseAbort.current?.abort()
     onFormChange({
       lat: Number(hit.lat).toFixed(5),
       lon: Number(hit.lon).toFixed(5),
-    });
-    setGeoState('address');
+    })
+    setGeoState('address')
   }
 
   function editAddress(): void {
-    reverseAbort.current?.abort();
-    if (geoState === 'located') setGeoState('address');
+    reverseAbort.current?.abort()
+    if (geoState === 'located') setGeoState('address')
   }
 
   function clearAddress(): void {
-    locateSeq.current += 1;
-    reverseAbort.current?.abort();
-    setAddressFill(null);
-    onFormChange({ lat: '', lon: '' });
-    setGeoState('geolocation' in navigator ? 'idle' : 'unsupported');
+    locateSeq.current += 1
+    reverseAbort.current?.abort()
+    setAddressFill(null)
+    onFormChange({ lat: '', lon: '' })
+    setGeoState('geolocation' in navigator ? 'idle' : 'unsupported')
   }
 
-  return { geoState, addressFill, retryLocation, pickAddress, editAddress, clearAddress };
+  return { geoState, addressFill, retryLocation, pickAddress, editAddress, clearAddress }
 }
 
 function LocationControls({
   geoState,
   onRetry,
 }: {
-  geoState: GeoState;
-  onRetry: () => void;
+  geoState: GeoState
+  onRetry: () => void
 }): ReactElement {
-  const usingLocation = geoState === 'located' || geoState === 'locating';
+  const usingLocation = geoState === 'located' || geoState === 'locating'
 
   return (
     <>
@@ -742,20 +742,20 @@ function LocationControls({
         {GEO_MESSAGE[geoState]}
       </p>
     </>
-  );
+  )
 }
 
 function BenefitPicker({
   selected,
   onChange,
 }: {
-  selected: Benefit[];
-  onChange: (benefits: Benefit[]) => void;
+  selected: Benefit[]
+  onChange: (benefits: Benefit[]) => void
 }): ReactElement {
   return (
     <div className="flex flex-wrap gap-1.5">
       {BENEFITS.map((benefit) => {
-        const active = selected.includes(benefit);
+        const active = selected.includes(benefit)
         return (
           <button
             key={benefit}
@@ -776,15 +776,15 @@ function BenefitPicker({
           >
             {BENEFIT_LABEL[benefit]}
           </button>
-        );
+        )
       })}
     </div>
-  );
+  )
 }
 
 function SubmitSection({ terms }: { terms: string[] }): ReactElement {
-  const calls = plannedRequests(terms);
-  const inMemory = terms.length === 0 || terms.some(looksLikeRegex);
+  const calls = plannedRequests(terms)
+  const inMemory = terms.length === 0 || terms.some(looksLikeRegex)
 
   return (
     <div>
@@ -800,7 +800,7 @@ function SubmitSection({ terms }: { terms: string[] }): ReactElement {
         {', cada uma paginada até o fim do raio'}
       </p>
     </div>
-  );
+  )
 }
 
 function SearchPanel({
@@ -813,14 +813,14 @@ function SearchPanel({
   onCancel,
 }: SearchPanelProps): ReactElement {
   const { geoState, addressFill, retryLocation, pickAddress, editAddress, clearAddress } =
-    useLocationCenter(onFormChange, onSubmit);
+    useLocationCenter(onFormChange, onSubmit)
 
   return (
     <form
       className="flex flex-col gap-5 rounded-2xl border border-white/10 bg-white/5 p-5 backdrop-blur-sm"
       onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
+        event.preventDefault()
+        onSubmit()
       }}
     >
       <fieldset disabled={loading} className="contents">
@@ -883,12 +883,12 @@ function SearchPanel({
         <SubmitSection terms={terms} />
       )}
     </form>
-  );
+  )
 }
 
 interface Search {
-  params: SearchParams;
-  terms: string[];
+  params: SearchParams
+  terms: string[]
 }
 
 const INITIAL_FORM: FormState = {
@@ -896,28 +896,28 @@ const INITIAL_FORM: FormState = {
   lon: '',
   radius: DEFAULT_RADIUS,
   benefits: ['RESTAURANTE'],
-};
+}
 
 function parseCoordinate(raw: string): number {
-  const normalized = raw.trim().replace(',', '.');
-  return normalized === '' ? Number.NaN : Number(normalized);
+  const normalized = raw.trim().replace(',', '.')
+  return normalized === '' ? Number.NaN : Number(normalized)
 }
 
 interface MerchantSearch {
-  outcome: SearchOutcome | null;
-  loading: boolean;
-  error: string;
-  progress: SearchProgress;
-  submit: (coords?: Coordinates) => void;
-  cancel: () => void;
+  outcome: SearchOutcome | null
+  loading: boolean
+  error: string
+  progress: SearchProgress
+  submit: (coords?: Coordinates) => void
+  cancel: () => void
 }
 
 function useMerchantSearch(form: FormState, terms: string[]): MerchantSearch {
-  const [search, setSearch] = useState<Search | null>(null);
-  const [formError, setFormError] = useState('');
-  const [progress, setProgress] = useState<SearchProgress>({ done: 0, total: 0, page: 0 });
+  const [search, setSearch] = useState<Search | null>(null)
+  const [formError, setFormError] = useState('')
+  const [progress, setProgress] = useState<SearchProgress>({ done: 0, total: 0, page: 0 })
 
-  const client = useQueryClient();
+  const client = useQueryClient()
   const query = useQuery({
     queryKey: ['merchants', search],
     queryFn: search
@@ -929,33 +929,33 @@ function useMerchantSearch(form: FormState, terms: string[]): MerchantSearch {
             onProgress: setProgress,
           })
       : skipToken,
-  });
+  })
 
   function cancel(): void {
-    void client.cancelQueries({ queryKey: ['merchants', search], exact: true });
+    void client.cancelQueries({ queryKey: ['merchants', search], exact: true })
   }
 
   function submit(coords?: Coordinates): void {
-    const latitude = parseCoordinate(coords?.lat ?? form.lat);
-    const longitude = parseCoordinate(coords?.lon ?? form.lon);
+    const latitude = parseCoordinate(coords?.lat ?? form.lat)
+    const longitude = parseCoordinate(coords?.lon ?? form.lon)
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setFormError('Escolha um endereço ou use sua localização.');
-      return;
+      setFormError('Escolha um endereço ou use sua localização.')
+      return
     }
 
     const next: Search = {
       params: { latitude, longitude, radius: form.radius, benefits: form.benefits },
       terms: cleanTerms(terms),
-    };
+    }
 
-    setFormError('');
-    setProgress({ done: 0, total: plannedRequests(terms), page: 0 });
+    setFormError('')
+    setProgress({ done: 0, total: plannedRequests(terms), page: 0 })
 
     if (hashKey(['merchants', next]) === hashKey(['merchants', search])) {
-      void query.refetch();
-      return;
+      void query.refetch()
+      return
     }
-    setSearch(next);
+    setSearch(next)
   }
 
   return {
@@ -965,7 +965,7 @@ function useMerchantSearch(form: FormState, terms: string[]): MerchantSearch {
     progress,
     submit,
     cancel,
-  };
+  }
 }
 
 function ProgressNotice({ progress }: { progress: SearchProgress }): ReactElement {
@@ -984,11 +984,11 @@ function ProgressNotice({ progress }: { progress: SearchProgress }): ReactElemen
         />
       </div>
     </div>
-  );
+  )
 }
 
 function OutcomeView({ outcome, radius }: { outcome: SearchOutcome; radius: number }): ReactElement {
-  const accepted = outcome.results.filter((item) => item.hits.length > 0).length;
+  const accepted = outcome.results.filter((item) => item.hits.length > 0).length
 
   return (
     <>
@@ -1008,7 +1008,7 @@ function OutcomeView({ outcome, radius }: { outcome: SearchOutcome; radius: numb
         </>
       )}
     </>
-  );
+  )
 }
 
 function HowToUse(): ReactElement {
@@ -1037,17 +1037,17 @@ function HowToUse(): ReactElement {
         </li>
       </ul>
     </section>
-  );
+  )
 }
 
 function SearchPage(): ReactElement {
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
-  const [terms, setTerms] = useState<string[]>([]);
-  const { outcome, loading, error, progress, submit, cancel } = useMerchantSearch(form, terms);
+  const [form, setForm] = useState<FormState>(INITIAL_FORM)
+  const [terms, setTerms] = useState<string[]>([])
+  const { outcome, loading, error, progress, submit, cancel } = useMerchantSearch(form, terms)
 
   const patchForm = useCallback((patch: Partial<FormState>): void => {
-    setForm((current) => ({ ...current, ...patch }));
-  }, []);
+    setForm((current) => ({ ...current, ...patch }))
+  }, [])
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:py-12">
@@ -1113,11 +1113,11 @@ function SearchPage(): ReactElement {
         vínculo com a Edenred.
       </footer>
     </div>
-  );
+  )
 }
 
 interface AppProps {
-  client: QueryClient;
+  client: QueryClient
 }
 
 export default function App({ client }: AppProps): ReactElement {
@@ -1125,5 +1125,5 @@ export default function App({ client }: AppProps): ReactElement {
     <QueryClientProvider client={client}>
       <SearchPage />
     </QueryClientProvider>
-  );
+  )
 }

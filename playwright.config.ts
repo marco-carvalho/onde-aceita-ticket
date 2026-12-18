@@ -1,6 +1,6 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test"
 
-const baseURL = "http://localhost:4173/onde-aceita-ticket/";
+const baseURL = "http://localhost:4173/onde-aceita-ticket/"
 
 export default defineConfig({
   testDir: "e2e",
@@ -13,4 +13,4 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: !process.env.CI,
   },
-});
+})
